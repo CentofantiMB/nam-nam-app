@@ -143,3 +143,19 @@
 .ingredient-search .search input{min-width:0}
 .ingredient-add select{min-width:0}
 .ingredient-add button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Selector de ingredientes: misma estética que el registro diario. */
+.ingredient-results{margin-top:6px;max-height:280px;max-height:min(280px,35dvh);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px;background:#0e1118;padding:8px 10px}
+.ingredient-results .picker-group{margin-top:12px}
+.ingredient-results .picker-group:first-child{margin-top:4px}
+.ingredient-results .picker-row{color:var(--text)}
+.ingredient-results .picker-row strong,.ingredient-selected strong{overflow-wrap:anywhere}
+.ingredient-results .picker-icon,.ingredient-selected .picker-icon{flex-shrink:0}
+.ingredient-selected{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;background:#0e1118}
+.ingredient-selected>div{flex:1;min-width:0}
+.ingredient-selected small{display:block;color:var(--muted);font-size:10px;letter-spacing:.7px}
+.ingredient-selected strong{display:block;font-size:13px;margin-top:3px}
+.ingredient-change{flex-shrink:0;border:0;background:transparent;color:#c5c0ff;font-size:11px;cursor:pointer;padding:8px}
+.ingredient-add.ingredient-add-picked{grid-template-columns:minmax(0,1fr) auto}
+.ingredient-add-picked input{min-width:0;font-size:13px}
+.ingredient-add-picked button{grid-column:auto;min-height:36px;font-size:12px}

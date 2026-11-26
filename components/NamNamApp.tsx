@@ -422,8 +422,7 @@ function RecipesView(){
 function RecipeEditor({recipe,onClose}:{recipe:Recipe|null;onClose:()=>void}){
   const app=useApp(); const now=new Date().toISOString();
   const [draft,setDraft]=useState<Recipe>(recipe??{id:uid('recipe'),name:'',rawWeight:0,finalWeight:0,notes:'',active:true,ingredients:[],createdAt:now,updatedAt:now});
-  const firstFood=app.state.foods.find(f=>f.active);
-  const [ingredientToAdd,setIngredientToAdd]=useState(firstFood?`food:${firstFood.id}`:'');
+  const [ingredientToAdd,setIngredientToAdd]=useState('');
   const [ingredientQuery,setIngredientQuery]=useState('');
   const [amount,setAmount]=useState('');
 
@@ -450,8 +449,18 @@ function RecipeEditor({recipe,onClose}:{recipe:Recipe|null;onClose:()=>void}){
     .filter(f=>f.active&&matchesSearch(f.name,ingredientQuery))
     .sort((a,b)=>a.name.localeCompare(b.name));
   const filteredRecipeOptions=recipeOptions.filter(r=>matchesSearch(r.name,ingredientQuery));
-  const hasIngredientMatches=foodOptions.length>0||filteredRecipeOptions.length>0;
-  const selectedIngredient=foodOptions.some(f=>`food:${f.id}`===ingredientToAdd)||filteredRecipeOptions.some(r=>`recipe:${r.id}`===ingredientToAdd)?ingredientToAdd:'';
+  const selectedFood=app.state.foods.find(f=>f.active&&`food:${f.id}`===ingredientToAdd);
+  const selectedRecipe=recipeOptions.find(r=>`recipe:${r.id}`===ingredientToAdd);
+  const selectedItem=selectedFood?{name:selectedFood.name,kind:'food' as const}:selectedRecipe?{name:selectedRecipe.name,kind:'recipe' as const}:null;
+  const selectedIngredient=selectedItem?ingredientToAdd:'';
+  const chooseIngredient=(kind:'food'|'recipe',id:string)=>{
+    setIngredientToAdd(`${kind}:${id}`);
+  };
+  const resetIngredient=()=>{
+    setIngredientToAdd('');
+    setIngredientQuery('');
+    setAmount('');
+  };
 
   const nameForIngredient=(i:Recipe['ingredients'][number])=>{
     if(ingredientKind(i)==='recipe')return app.state.recipes.find(r=>r.id===i.recipeId)?.name??'Receta no disponible';
@@ -482,12 +491,31 @@ function RecipeEditor({recipe,onClose}:{recipe:Recipe|null;onClose:()=>void}){
     }else{
       setDraft(d=>({...d,ingredients:[...d.ingredients,{id:uid('ri'),itemType:'food',foodId:id,amount:a}]}));
     }
-    setAmount('');
+    resetIngredient();
   };
 
   return <Modal title={recipe?'Editar receta':'Nueva receta'} onClose={onClose} wide>
     <div className="recipe-editor"><div className="recipe-form"><label className="field"><span>Nombre</span><input value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))} placeholder="Ej. Pan integral"/></label><div className="form-grid"><NumField label="Peso inicial / crudo (g) · opcional" value={String(draft.rawWeight||'')} set={v=>setDraft(d=>({...d,rawWeight:parseNum(v)}))}/><NumField label="Peso final cocinado (g) · opcional" value={String(draft.finalWeight||'')} set={v=>setDraft(d=>({...d,finalWeight:parseNum(v)}))}/></div><p className="field-help">Si la preparación no pierde peso o no necesitás medirla antes y después, dejá ambos campos vacíos. Usaremos automáticamente la suma de los ingredientes como peso de referencia.</p><label className="field"><span>Notas</span><textarea value={draft.notes} onChange={e=>setDraft(d=>({...d,notes:e.target.value}))} placeholder="Opcional"/></label>
-      <div className="ingredient-box"><div className="ingredient-box-head"><div><h4>Ingredientes</h4><p>Podés combinar alimentos y recetas que ya tengas preparadas.</p></div></div>{draft.ingredients.length===0?<Empty text="Agregá el primer alimento o receta."/>:draft.ingredients.map(i=>{const kind=ingredientKind(i);const details=proportionalDetails(i);return <div className={`ingredient-row ${kind==='recipe'?'nested-recipe-row':''}`} key={i.id}><div className="ingredient-main"><div className="ingredient-line"><strong>{nameForIngredient(i)}</strong>{kind==='recipe'&&<span className="ingredient-badge">RECETA</span>}<label className="ingredient-amount-edit"><input type="number" inputMode="decimal" min="0.01" step="any" aria-label={`Cantidad en gramos de ${nameForIngredient(i)}`} value={i.amount} onChange={e=>{const raw=e.target.value;setDraft(d=>({...d,ingredients:d.ingredients.map(x=>x.id===i.id?{...x,amount:raw===''?0:Number(raw)}:x)}))}}/><span>g</span></label></div>{kind==='recipe'&&details.length>0&&<div className="nested-breakdown"><b>En esos {formatNumber(i.amount,1)} g hay aprox.:</b><div>{details.map(d=><small key={d.id}>{d.name} <strong>{formatNumber(d.amount,1)} g</strong></small>)}</div></div>}</div><button className="icon-btn" onClick={()=>setDraft(d=>({...d,ingredients:d.ingredients.filter(x=>x.id!==i.id)}))}><Icon name="trash"/></button></div>})}<div className="ingredient-search"><label className="search"><Icon name="search"/><input type="search" aria-label="Buscar ingrediente" value={ingredientQuery} onChange={e=>{setIngredientQuery(e.target.value);setIngredientToAdd('')}} placeholder="Buscar alimento o receta…"/></label></div><div className="ingredient-add"><select aria-label="Seleccionar ingrediente" value={selectedIngredient} onChange={e=>setIngredientToAdd(e.target.value)} disabled={!hasIngredientMatches}><option value="" disabled>{hasIngredientMatches?'Seleccioná un ingrediente':'Sin coincidencias'}</option>{foodOptions.length>0&&<optgroup label="Alimentos">{foodOptions.map(f=><option value={`food:${f.id}`} key={`food:${f.id}`}>{f.name}</option>)}</optgroup>}{filteredRecipeOptions.length>0&&<optgroup label="Recetas">{filteredRecipeOptions.map(r=><option value={`recipe:${r.id}`} key={`recipe:${r.id}`}>◇ {r.name}</option>)}</optgroup>}</select><input inputMode="decimal" placeholder="gramos" value={amount} onChange={e=>setAmount(e.target.value)}/><button onClick={addIng} disabled={!selectedIngredient||parseNum(amount)<=0}>Agregar</button></div><p className="ingredient-help">Cuando agregás una receta, indicá cuántos gramos de esa preparación usaste. Sus macros se calculan automáticamente y el detalle muestra la proporción aproximada de sus componentes.</p></div>
+      <div className="ingredient-box"><div className="ingredient-box-head"><div><h4>Ingredientes</h4><p>Podés combinar alimentos y recetas que ya tengas preparadas.</p></div></div>{draft.ingredients.length===0?<Empty text="Agregá el primer alimento o receta."/>:draft.ingredients.map(i=>{const kind=ingredientKind(i);const details=proportionalDetails(i);return <div className={`ingredient-row ${kind==='recipe'?'nested-recipe-row':''}`} key={i.id}><div className="ingredient-main"><div className="ingredient-line"><strong>{nameForIngredient(i)}</strong>{kind==='recipe'&&<span className="ingredient-badge">RECETA</span>}<label className="ingredient-amount-edit"><input type="number" inputMode="decimal" min="0.01" step="any" aria-label={`Cantidad en gramos de ${nameForIngredient(i)}`} value={i.amount} onChange={e=>{const raw=e.target.value;setDraft(d=>({...d,ingredients:d.ingredients.map(x=>x.id===i.id?{...x,amount:raw===''?0:Number(raw)}:x)}))}}/><span>g</span></label></div>{kind==='recipe'&&details.length>0&&<div className="nested-breakdown"><b>En esos {formatNumber(i.amount,1)} g hay aprox.:</b><div>{details.map(d=><small key={d.id}>{d.name} <strong>{formatNumber(d.amount,1)} g</strong></small>)}</div></div>}</div><button className="icon-btn" onClick={()=>setDraft(d=>({...d,ingredients:d.ingredients.filter(x=>x.id!==i.id)}))}><Icon name="trash"/></button></div>})}<div className="ingredient-search">
+        {selectedItem?<>
+          <div className="ingredient-selected">
+            <span className={`picker-icon ${selectedItem.kind}`}>{selectedItem.kind==='recipe'?'◇':'◉'}</span>
+            <div><small>{selectedItem.kind==='recipe'?'RECETA':'ALIMENTO'}</small><strong>{selectedItem.name}</strong></div>
+            <button type="button" className="ingredient-change" onClick={()=>{setIngredientToAdd('');setAmount('')}}>Cambiar</button>
+          </div>
+          <div className="ingredient-add ingredient-add-picked">
+            <input aria-label="Cantidad del ingrediente en gramos" inputMode="decimal" placeholder="gramos" value={amount} onChange={e=>setAmount(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addIng()}}}/>
+            <button type="button" onClick={addIng} disabled={!selectedIngredient||parseNum(amount)<=0}>Agregar</button>
+          </div>
+        </>:<>
+          <label className="search"><Icon name="search"/><input type="search" aria-label="Buscar ingrediente" value={ingredientQuery} onChange={e=>setIngredientQuery(e.target.value)} placeholder="Buscar alimento o receta…"/></label>
+          {ingredientQuery.trim()&&<div className="ingredient-results" role="region" aria-label="Resultados de ingredientes">
+            {filteredRecipeOptions.length>0&&<div className="picker-group"><h4>Recetas</h4>{filteredRecipeOptions.map(r=><button type="button" className="picker-row" key={`recipe:${r.id}`} onClick={()=>chooseIngredient('recipe',r.id)}><span className="picker-icon recipe">◇</span><div><strong>{r.name}</strong><span>{formatNumber(app.getRecipeMacrosPer100(r).kcal,0)} kcal / 100 g</span></div><Icon name="next"/></button>)}</div>}
+            {foodOptions.length>0&&<div className="picker-group"><h4>Alimentos</h4>{foodOptions.map(f=><button type="button" className="picker-row" key={`food:${f.id}`} onClick={()=>chooseIngredient('food',f.id)}><span className="picker-icon food">◉</span><div><strong>{f.name}</strong><span>{formatNumber(f.kcal,0)} kcal / 100 {f.unit}</span></div><Icon name="next"/></button>)}</div>}
+            {filteredRecipeOptions.length===0&&foodOptions.length===0&&<Empty text="No hay ingredientes que coincidan."/>}
+          </div>}
+        </>}
+      </div><p className="ingredient-help">Cuando agregás una receta, indicá cuántos gramos de esa preparación usaste. Sus macros se calculan automáticamente y el detalle muestra la proporción aproximada de sus componentes.</p></div>
       </div><aside className="recipe-preview"><p className="eyebrow">Por 100 g de preparación</p><div className="big-kcal">{formatNumber(macros.kcal,0)}<span>kcal</span></div><div className="preview-grid"><span><b>{formatNumber(macros.protein,1)}</b> proteína</span><span><b>{formatNumber(macros.carbs,1)}</b> carbos</span><span><b>{formatNumber(macros.fat,1)}</b> grasas</span><span><b>{formatNumber(macros.fiber,1)}</b> fibra</span></div><div className="recipe-total-note"><span>Receta completa</span><strong>{formatNumber(totalKcal,0)} kcal</strong></div><div className="weight-note">Ingredientes: {formatNumber(ingredientWeight,0)} g<br/>Inicial/crudo: {draft.rawWeight>0?`${formatNumber(draft.rawWeight,0)} g`:'no indicado'}<br/>Peso de referencia: {formatNumber(referenceWeight,0)} g {draft.finalWeight>0?'(final medido)':'(automático)'}</div></aside></div>
     <button className="primary full" disabled={!draft.name.trim()||draft.ingredients.length===0||referenceWeight<=0||draft.ingredients.some(i=>!Number.isFinite(i.amount)||i.amount<=0)} onClick={()=>{app.saveRecipe(draft);onClose()}}>Guardar receta</button>{recipe&&<button className="danger-link full" onClick={()=>{app.deleteRecipe(recipe.id);onClose()}}>Desactivar receta</button>}
   </Modal>;
