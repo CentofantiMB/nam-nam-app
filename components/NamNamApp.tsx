@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from './AppProvider';
 import { DailyLog, Food, Goals, Macros, MealEntry, MealType, Recipe, ShoppingItem, UserProfile } from '@/lib/types';
-import { addMacros, emptyMacros, formatDateLong, formatNumber, localISODate, progressState, round, uid } from '@/lib/utils';
+import { addMacros, emptyMacros, formatDateLong, formatNumber, localISODate, matchesSearch, progressState, round, uid } from '@/lib/utils';
 import { hasSupabase } from '@/lib/supabase';
 import { loadProfiles, signInWithPassword, signOut, signUpWithPassword } from '@/lib/persistence';
 import { downloadNutritionWorkbook } from '@/lib/excelExport';
@@ -320,8 +320,10 @@ function TodayView({date,setDate,onAdd,onEdit,onRepeat}:{date:string;setDate:(d:
 function AddFoodModal({meal,onClose,onAdd}:{meal:MealType;onClose:()=>void;onAdd:(meal:MealType,type:'food'|'recipe',id:string,amount:number)=>void}){
   const app=useApp();
   const [q,setQ]=useState(''); const [selected,setSelected]=useState<{type:'food'|'recipe';id:string;name:string;unit:'g'|'ml'}|null>(null); const [amount,setAmount]=useState('');
-  const foods=app.state.foods.filter(f=>f.active&&f.name.toLowerCase().includes(q.toLowerCase())).slice(0,12);
-  const recipes=app.state.recipes.filter(r=>r.active&&r.name.toLowerCase().includes(q.toLowerCase())).slice(0,12);
+  const matchingFoods=app.state.foods.filter(f=>f.active&&matchesSearch(f.name,q));
+  const matchingRecipes=app.state.recipes.filter(r=>r.active&&matchesSearch(r.name,q));
+  const foods=q.trim()?matchingFoods:matchingFoods.slice(0,12);
+  const recipes=q.trim()?matchingRecipes:matchingRecipes.slice(0,12);
   return <Modal title={`Agregar · ${meal}`} onClose={onClose}>
     {!selected?<>
       <label className="search"><Icon name="search"/><input autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar alimento o receta…"/></label>
@@ -385,7 +387,7 @@ function LineChart({data,goal}:{data:number[];goal:number}){
 
 function FoodsView(){
   const app=useApp(); const [q,setQ]=useState(''); const [editing,setEditing]=useState<Food|null|undefined>(undefined);
-  const list=app.state.foods.filter(f=>f.active&&f.name.toLowerCase().includes(q.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name));
+  const list=app.state.foods.filter(f=>f.active&&matchesSearch(f.name,q)).sort((a,b)=>a.name.localeCompare(b.name));
   return <div className="page fade-in"><header className="page-head"><div><p className="eyebrow">Base nutricional</p><h1>Alimentos</h1></div><button className="primary" onClick={()=>setEditing(null)}><Icon name="plus"/> Nuevo alimento</button></header>
     <div className="toolbar"><label className="search"><Icon name="search"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar alimento…"/></label><span>{list.length} alimentos activos</span></div>
     <div className="data-list">{list.map(f=><button key={f.id} className="data-row" onClick={()=>setEditing(f)}><div><strong>{f.name}</strong><span>cada 100 {f.unit}</span></div><div className="data-macros"><b>{formatNumber(f.kcal,0)} kcal</b><span>P {formatNumber(f.protein,1)}</span><span>C {formatNumber(f.carbs,1)}</span><span>G {formatNumber(f.fat,1)}</span></div><Icon name="next"/></button>)}</div>
@@ -409,7 +411,7 @@ function NumField({label,value,set}:{label:string;value:string;set:(v:string)=>v
 
 function RecipesView(){
   const app=useApp(); const [q,setQ]=useState(''); const [editing,setEditing]=useState<Recipe|null|undefined>(undefined);
-  const list=app.state.recipes.filter(r=>r.active&&r.name.toLowerCase().includes(q.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name));
+  const list=app.state.recipes.filter(r=>r.active&&matchesSearch(r.name,q)).sort((a,b)=>a.name.localeCompare(b.name));
   return <div className="page fade-in"><header className="page-head"><div><p className="eyebrow">Preparaciones</p><h1>Recetas</h1></div><button className="primary" onClick={()=>setEditing(null)}><Icon name="plus"/> Nueva receta</button></header>
     <div className="toolbar"><label className="search"><Icon name="search"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar receta…"/></label><span>{list.length} recetas activas</span></div>
     <div className="recipe-grid">{list.map(r=>{const m=app.getRecipeMacrosPer100(r);const refWeight=app.getRecipeReferenceWeight(r);return <button className="recipe-card" key={r.id} onClick={()=>setEditing(r)}><div className="recipe-symbol">◇</div><div><h3>{r.name}</h3><p>{r.ingredients.length} ingredientes · {formatNumber(refWeight,0)} g {r.finalWeight>0?'finales':'calculados'}</p></div><div className="recipe-kcal"><strong>{formatNumber(m.kcal,0)}</strong><span>kcal / 100 g</span></div></button>})}</div>
@@ -422,6 +424,7 @@ function RecipeEditor({recipe,onClose}:{recipe:Recipe|null;onClose:()=>void}){
   const [draft,setDraft]=useState<Recipe>(recipe??{id:uid('recipe'),name:'',rawWeight:0,finalWeight:0,notes:'',active:true,ingredients:[],createdAt:now,updatedAt:now});
   const firstFood=app.state.foods.find(f=>f.active);
   const [ingredientToAdd,setIngredientToAdd]=useState(firstFood?`food:${firstFood.id}`:'');
+  const [ingredientQuery,setIngredientQuery]=useState('');
   const [amount,setAmount]=useState('');
 
   const ingredientKind=(i:Recipe['ingredients'][number])=>i.itemType??(i.recipeId?'recipe':'food');
@@ -442,6 +445,13 @@ function RecipeEditor({recipe,onClose}:{recipe:Recipe|null;onClose:()=>void}){
   const recipeOptions=app.state.recipes
     .filter(r=>r.active&&r.id!==draft.id&&!recipeContains(r.id,draft.id))
     .sort((a,b)=>a.name.localeCompare(b.name));
+
+  const foodOptions=app.state.foods
+    .filter(f=>f.active&&matchesSearch(f.name,ingredientQuery))
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  const filteredRecipeOptions=recipeOptions.filter(r=>matchesSearch(r.name,ingredientQuery));
+  const hasIngredientMatches=foodOptions.length>0||filteredRecipeOptions.length>0;
+  const selectedIngredient=foodOptions.some(f=>`food:${f.id}`===ingredientToAdd)||filteredRecipeOptions.some(r=>`recipe:${r.id}`===ingredientToAdd)?ingredientToAdd:'';
 
   const nameForIngredient=(i:Recipe['ingredients'][number])=>{
     if(ingredientKind(i)==='recipe')return app.state.recipes.find(r=>r.id===i.recipeId)?.name??'Receta no disponible';
@@ -464,8 +474,8 @@ function RecipeEditor({recipe,onClose}:{recipe:Recipe|null;onClose:()=>void}){
   };
 
   const addIng=()=>{
-    const a=parseNum(amount); if(!ingredientToAdd||a<=0)return;
-    const [kind,id]=ingredientToAdd.split(':',2);
+    const a=parseNum(amount); if(!selectedIngredient||a<=0)return;
+    const [kind,id]=selectedIngredient.split(':',2);
     if(kind==='recipe'){
       if(id===draft.id||recipeContains(id,draft.id))return;
       setDraft(d=>({...d,ingredients:[...d.ingredients,{id:uid('ri'),itemType:'recipe',recipeId:id,amount:a}]}));
@@ -477,7 +487,7 @@ function RecipeEditor({recipe,onClose}:{recipe:Recipe|null;onClose:()=>void}){
 
   return <Modal title={recipe?'Editar receta':'Nueva receta'} onClose={onClose} wide>
     <div className="recipe-editor"><div className="recipe-form"><label className="field"><span>Nombre</span><input value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))} placeholder="Ej. Pan integral"/></label><div className="form-grid"><NumField label="Peso inicial / crudo (g) · opcional" value={String(draft.rawWeight||'')} set={v=>setDraft(d=>({...d,rawWeight:parseNum(v)}))}/><NumField label="Peso final cocinado (g) · opcional" value={String(draft.finalWeight||'')} set={v=>setDraft(d=>({...d,finalWeight:parseNum(v)}))}/></div><p className="field-help">Si la preparación no pierde peso o no necesitás medirla antes y después, dejá ambos campos vacíos. Usaremos automáticamente la suma de los ingredientes como peso de referencia.</p><label className="field"><span>Notas</span><textarea value={draft.notes} onChange={e=>setDraft(d=>({...d,notes:e.target.value}))} placeholder="Opcional"/></label>
-      <div className="ingredient-box"><div className="ingredient-box-head"><div><h4>Ingredientes</h4><p>Podés combinar alimentos y recetas que ya tengas preparadas.</p></div></div>{draft.ingredients.length===0?<Empty text="Agregá el primer alimento o receta."/>:draft.ingredients.map(i=>{const kind=ingredientKind(i);const details=proportionalDetails(i);return <div className={`ingredient-row ${kind==='recipe'?'nested-recipe-row':''}`} key={i.id}><div className="ingredient-main"><div className="ingredient-line"><strong>{nameForIngredient(i)}</strong>{kind==='recipe'&&<span className="ingredient-badge">RECETA</span>}<label className="ingredient-amount-edit"><input type="number" inputMode="decimal" min="0.01" step="any" aria-label={`Cantidad en gramos de ${nameForIngredient(i)}`} value={i.amount} onChange={e=>{const raw=e.target.value;setDraft(d=>({...d,ingredients:d.ingredients.map(x=>x.id===i.id?{...x,amount:raw===''?0:Number(raw)}:x)}))}}/><span>g</span></label></div>{kind==='recipe'&&details.length>0&&<div className="nested-breakdown"><b>En esos {formatNumber(i.amount,1)} g hay aprox.:</b><div>{details.map(d=><small key={d.id}>{d.name} <strong>{formatNumber(d.amount,1)} g</strong></small>)}</div></div>}</div><button className="icon-btn" onClick={()=>setDraft(d=>({...d,ingredients:d.ingredients.filter(x=>x.id!==i.id)}))}><Icon name="trash"/></button></div>})}<div className="ingredient-add"><select value={ingredientToAdd} onChange={e=>setIngredientToAdd(e.target.value)}><optgroup label="Alimentos">{app.state.foods.filter(f=>f.active).sort((a,b)=>a.name.localeCompare(b.name)).map(f=><option value={`food:${f.id}`} key={`food:${f.id}`}>{f.name}</option>)}</optgroup>{recipeOptions.length>0&&<optgroup label="Recetas">{recipeOptions.map(r=><option value={`recipe:${r.id}`} key={`recipe:${r.id}`}>◇ {r.name}</option>)}</optgroup>}</select><input inputMode="decimal" placeholder="gramos" value={amount} onChange={e=>setAmount(e.target.value)}/><button onClick={addIng}>Agregar</button></div><p className="ingredient-help">Cuando agregás una receta, indicá cuántos gramos de esa preparación usaste. Sus macros se calculan automáticamente y el detalle muestra la proporción aproximada de sus componentes.</p></div>
+      <div className="ingredient-box"><div className="ingredient-box-head"><div><h4>Ingredientes</h4><p>Podés combinar alimentos y recetas que ya tengas preparadas.</p></div></div>{draft.ingredients.length===0?<Empty text="Agregá el primer alimento o receta."/>:draft.ingredients.map(i=>{const kind=ingredientKind(i);const details=proportionalDetails(i);return <div className={`ingredient-row ${kind==='recipe'?'nested-recipe-row':''}`} key={i.id}><div className="ingredient-main"><div className="ingredient-line"><strong>{nameForIngredient(i)}</strong>{kind==='recipe'&&<span className="ingredient-badge">RECETA</span>}<label className="ingredient-amount-edit"><input type="number" inputMode="decimal" min="0.01" step="any" aria-label={`Cantidad en gramos de ${nameForIngredient(i)}`} value={i.amount} onChange={e=>{const raw=e.target.value;setDraft(d=>({...d,ingredients:d.ingredients.map(x=>x.id===i.id?{...x,amount:raw===''?0:Number(raw)}:x)}))}}/><span>g</span></label></div>{kind==='recipe'&&details.length>0&&<div className="nested-breakdown"><b>En esos {formatNumber(i.amount,1)} g hay aprox.:</b><div>{details.map(d=><small key={d.id}>{d.name} <strong>{formatNumber(d.amount,1)} g</strong></small>)}</div></div>}</div><button className="icon-btn" onClick={()=>setDraft(d=>({...d,ingredients:d.ingredients.filter(x=>x.id!==i.id)}))}><Icon name="trash"/></button></div>})}<div className="ingredient-search"><label className="search"><Icon name="search"/><input type="search" aria-label="Buscar ingrediente" value={ingredientQuery} onChange={e=>{setIngredientQuery(e.target.value);setIngredientToAdd('')}} placeholder="Buscar alimento o receta…"/></label></div><div className="ingredient-add"><select aria-label="Seleccionar ingrediente" value={selectedIngredient} onChange={e=>setIngredientToAdd(e.target.value)} disabled={!hasIngredientMatches}><option value="" disabled>{hasIngredientMatches?'Seleccioná un ingrediente':'Sin coincidencias'}</option>{foodOptions.length>0&&<optgroup label="Alimentos">{foodOptions.map(f=><option value={`food:${f.id}`} key={`food:${f.id}`}>{f.name}</option>)}</optgroup>}{filteredRecipeOptions.length>0&&<optgroup label="Recetas">{filteredRecipeOptions.map(r=><option value={`recipe:${r.id}`} key={`recipe:${r.id}`}>◇ {r.name}</option>)}</optgroup>}</select><input inputMode="decimal" placeholder="gramos" value={amount} onChange={e=>setAmount(e.target.value)}/><button onClick={addIng} disabled={!selectedIngredient||parseNum(amount)<=0}>Agregar</button></div><p className="ingredient-help">Cuando agregás una receta, indicá cuántos gramos de esa preparación usaste. Sus macros se calculan automáticamente y el detalle muestra la proporción aproximada de sus componentes.</p></div>
       </div><aside className="recipe-preview"><p className="eyebrow">Por 100 g de preparación</p><div className="big-kcal">{formatNumber(macros.kcal,0)}<span>kcal</span></div><div className="preview-grid"><span><b>{formatNumber(macros.protein,1)}</b> proteína</span><span><b>{formatNumber(macros.carbs,1)}</b> carbos</span><span><b>{formatNumber(macros.fat,1)}</b> grasas</span><span><b>{formatNumber(macros.fiber,1)}</b> fibra</span></div><div className="recipe-total-note"><span>Receta completa</span><strong>{formatNumber(totalKcal,0)} kcal</strong></div><div className="weight-note">Ingredientes: {formatNumber(ingredientWeight,0)} g<br/>Inicial/crudo: {draft.rawWeight>0?`${formatNumber(draft.rawWeight,0)} g`:'no indicado'}<br/>Peso de referencia: {formatNumber(referenceWeight,0)} g {draft.finalWeight>0?'(final medido)':'(automático)'}</div></aside></div>
     <button className="primary full" disabled={!draft.name.trim()||draft.ingredients.length===0||referenceWeight<=0||draft.ingredients.some(i=>!Number.isFinite(i.amount)||i.amount<=0)} onClick={()=>{app.saveRecipe(draft);onClose()}}>Guardar receta</button>{recipe&&<button className="danger-link full" onClick={()=>{app.deleteRecipe(recipe.id);onClose()}}>Desactivar receta</button>}
   </Modal>;
@@ -503,7 +513,7 @@ function ExportView(){
 
 function ShoppingView(){
   const app=useApp(); const [q,setQ]=useState(''); const [editing,setEditing]=useState<ShoppingItem|null|undefined>(undefined);
-  const list=app.state.shopping.filter(s=>s.name.toLowerCase().includes(q.toLowerCase())).sort((a,b)=>Number(a.checked)-Number(b.checked)||a.name.localeCompare(b.name));
+  const list=app.state.shopping.filter(s=>matchesSearch(s.name,q)).sort((a,b)=>Number(a.checked)-Number(b.checked)||a.name.localeCompare(b.name));
   return <div className="page fade-in"><header className="page-head"><div><p className="eyebrow">Lista independiente</p><h1>Súper</h1></div><button className="primary" onClick={()=>setEditing(null)}><Icon name="plus"/> Producto</button></header><div className="toolbar"><label className="search"><Icon name="search"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar producto…"/></label><span>{list.filter(x=>!x.checked).length} pendientes</span></div>
     <div className="shopping-list">{list.map(s=><div className={`shopping-row ${s.checked?'done':''}`} key={s.id}><button className="check-btn" onClick={()=>app.toggleShoppingItem(s.id)}>{s.checked?'✓':''}</button><button className="shopping-main" onClick={()=>setEditing(s)}><div><strong>{s.name}</strong><span>{s.quantity} · {s.unit} · {s.frequency}</span></div><b>{currency(s.referencePrice)}</b></button></div>)}</div>
     {editing!==undefined&&<ShoppingEditor item={editing} onClose={()=>setEditing(undefined)}/>} 

@@ -64,3 +64,9 @@ export function progressState(key: keyof Goals, value: number, goal: number) {
   if (pct <= 115) return 'over';
   return 'high';
 }
+
+// Búsqueda de nombres: coincidencia parcial, sin distinguir mayúsculas ni tildes.
+export function matchesSearch(value: string, query: string): boolean {
+  const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return normalize(value).includes(normalize(query.trim()));
+}

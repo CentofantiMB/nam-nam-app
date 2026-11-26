@@ -6,6 +6,10 @@ export const metadata: Metadata = {
   title: 'Ñam Ñam',
   description: 'Seguimiento personal de nutrición, recetas, historial y supermercado.',
   manifest: '/manifest.webmanifest',
+  icons: {
+    icon: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
   themeColor: '#0b0d12',
 };
 
