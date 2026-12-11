@@ -528,12 +528,12 @@ function ExportView(){
   const first=registered[0]?.date??localISODate(); const last=registered.at(-1)?.date??localISODate();
   const [from,setFrom]=useState(first); const [to,setTo]=useState(last); const [message,setMessage]=useState('');
   const selected=registered.filter(l=>l.date>=from&&l.date<=to); const entryCount=selected.reduce((s,l)=>s+l.entries.length,0);
-  const run=()=>{try{const r=downloadNutritionWorkbook(app.state.logs,from,to);setMessage(`Excel generado: ${r.days} días y ${r.entries} registros.`);}catch(err){setMessage(err instanceof Error?err.message:'No se pudo generar el Excel.');}};
+  const run=()=>{try{const r=downloadNutritionWorkbook(app.state.logs,app.state.foods,app.state.recipes,from,to);setMessage(`Excel generado: ${r.days} días y ${r.entries} registros.`);}catch(err){setMessage(err instanceof Error?err.message:'No se pudo generar el Excel.');}};
   return <div className="page fade-in"><header className="page-head"><div><p className="eyebrow">Tus datos</p><h1>Exportar a Excel</h1></div></header>
     <section className="export-card"><div className="export-hero"><div className="export-icon"><Icon name="export"/></div><div><h2>Consumo nutricional</h2><p>Generá un Excel legible usando los valores históricos guardados al momento de registrar cada comida.</p></div></div>
       <div className="export-dates"><label className="field"><span>Desde</span><input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="field"><span>Hasta</span><input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></div>
       <div className="export-summary"><span><b>{selected.length}</b> días</span><span><b>{entryCount}</b> registros</span><span><b>2</b> hojas de cálculo</span></div>
-      <div className="export-sheets"><div><strong>Detalle diario</strong><span>Cada fecha separada por desayuno, colaciones, almuerzo, merienda y cena, con alimentos, cantidades y macros.</span></div><div><strong>Resumen diario</strong><span>Una fila por día con totales, objetivos y diferencias para analizar o hacer gráficos.</span></div></div>
+      <div className="export-sheets"><div><strong>Detalle diario</strong><span>Cada fecha separada por comida. Las recetas muestran sus ingredientes prorrateados y los macros de cada componente.</span></div><div><strong>Resumen diario</strong><span>Una fila por día con totales, objetivos y diferencias para analizar o hacer gráficos.</span></div></div>
       <button className="primary export-button" disabled={!from||!to||from>to||selected.length===0} onClick={run}><Icon name="export"/> Exportar .xlsx</button>{message&&<p className="export-message">{message}</p>}
     </section>
   </div>;

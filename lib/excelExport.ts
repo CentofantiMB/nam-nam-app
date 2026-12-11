@@ -1,4 +1,4 @@
-import { DailyLog, Macros, MealEntry, MealType } from './types';
+import { DailyLog, Food, Macros, MealEntry, MealType, Recipe } from './types';
 
 const MEALS:MealType[]=['Desayuno','Colación 1','Almuerzo','Colación 2','Merienda','Cena'];
 
@@ -26,25 +26,83 @@ function num(v:number,style=5):Cell{return {value:round(v,2),type:'n',style};}
 function dateCell(v:string):Cell{return {value:excelDateSerial(v),type:'n',style:9};}
 function txt(v:string,style=0):Cell{return {value:v,type:'s',style};}
 
-function detailSheet(logs:DailyLog[]):SheetModel{
+function recipeReferenceWeight(recipe:Recipe){
+  if(recipe.finalWeight>0) return recipe.finalWeight;
+  return recipe.ingredients.reduce((sum,ingredient)=>sum+ingredient.amount,0);
+}
+
+function addRecipeIngredients(
+  recipe:Recipe,
+  consumedAmount:number,
+  foods:Food[],
+  recipes:Recipe[],
+  rows:Cell[][],
+  visited:Set<string>
+){
+  const referenceWeight=recipeReferenceWeight(recipe);
+  if(referenceWeight<=0||visited.has(recipe.id)) return;
+  const nextVisited=new Set(visited);
+  nextVisited.add(recipe.id);
+  const proportion=consumedAmount/referenceWeight;
+
+  for(const ingredient of recipe.ingredients){
+    const amount=ingredient.amount*proportion;
+    const isRecipe=(ingredient.itemType??(ingredient.recipeId?'recipe':'food'))==='recipe';
+
+    if(isRecipe){
+      const child=recipes.find(item=>item.id===ingredient.recipeId);
+      const name=child?.name??'Receta no disponible';
+      // La fila de una subreceta también queda sin macros: sus ingredientes
+      // se detallan inmediatamente debajo.
+      rows.push([txt(''),txt(''),txt(name),num(amount),txt('g'),txt(''),txt(''),txt(''),txt(''),txt('')]);
+      if(child) addRecipeIngredients(child,amount,foods,recipes,rows,nextVisited);
+      continue;
+    }
+
+    const food=foods.find(item=>item.id===ingredient.foodId);
+    if(!food){
+      rows.push([txt(''),txt(''),txt('Ingrediente no disponible'),num(amount),txt('g'),txt(''),txt(''),txt(''),txt(''),txt('')]);
+      continue;
+    }
+
+    const factor=amount/100;
+    rows.push([
+      txt(''),txt(''),txt(food.name),num(amount),txt(food.unit),
+      num(food.kcal*factor),num(food.protein*factor),num(food.carbs*factor),
+      num(food.fat*factor),num(food.fiber*factor)
+    ]);
+  }
+}
+
+function detailSheet(logs:DailyLog[],foods:Food[],recipes:Recipe[]):SheetModel{
   const rows:Cell[][]=[];
   rows.push(['Fecha','Comida','Alimento','Cantidad','Unidad','Kcal','Proteína (g)','Carbos (g)','Grasas (g)','Fibra (g)'].map(v=>txt(v,1)));
 
   for(const log of logs){
     for(const meal of MEALS){
       const entries=log.entries.filter(e=>e.mealType===meal);
-      for(const e of entries){
+      for(const entry of entries){
+        if(entry.itemType==='recipe'){
+          rows.push([
+            dateCell(log.date),txt(meal),txt(entry.itemName),num(entry.amount),txt(entry.unit),
+            txt(''),txt(''),txt(''),txt(''),txt('')
+          ]);
+          const recipe=recipes.find(item=>item.id===entry.itemId);
+          if(recipe) addRecipeIngredients(recipe,entry.amount,foods,recipes,rows,new Set());
+          continue;
+        }
+
         rows.push([
           dateCell(log.date),
           txt(meal),
-          txt(e.itemName),
-          num(e.amount),
-          txt(e.unit),
-          num(e.macros.kcal),
-          num(e.macros.protein),
-          num(e.macros.carbs),
-          num(e.macros.fat),
-          num(e.macros.fiber)
+          txt(entry.itemName),
+          num(entry.amount),
+          txt(entry.unit),
+          num(entry.macros.kcal),
+          num(entry.macros.protein),
+          num(entry.macros.carbs),
+          num(entry.macros.fat),
+          num(entry.macros.fiber)
         ]);
       }
     }
@@ -53,7 +111,7 @@ function detailSheet(logs:DailyLog[]):SheetModel{
   return {
     rows,
     merges:[],
-    widths:[14,16,34,12,10,13,15,15,15,15],
+    widths:[14,16,34,16,10,13,15,15,15,15],
     autoFilter:`A1:J${rows.length}`
   };
 }
@@ -137,14 +195,14 @@ function zip(files:[string,string][]){
   return concat([localData,centralData,end]);
 }
 
-export function buildNutritionWorkbookBytes(allLogs:Record<string,DailyLog>,from:string,to:string){
+export function buildNutritionWorkbookBytes(allLogs:Record<string,DailyLog>,foods:Food[],recipes:Recipe[],from:string,to:string){
   const logs=Object.values(allLogs).filter(l=>l.entries.length>0&&l.date>=from&&l.date<=to).sort((a,b)=>a.date.localeCompare(b.date));
   if(!logs.length) throw new Error('No hay consumos registrados en ese rango.');
-  return {bytes:zip(workbookParts(detailSheet(logs),summarySheet(logs))),days:logs.length,entries:logs.reduce((s,l)=>s+l.entries.length,0)};
+  return {bytes:zip(workbookParts(detailSheet(logs,foods,recipes),summarySheet(logs))),days:logs.length,entries:logs.reduce((s,l)=>s+l.entries.length,0)};
 }
 
-export function downloadNutritionWorkbook(allLogs:Record<string,DailyLog>,from:string,to:string){
-  const built=buildNutritionWorkbookBytes(allLogs,from,to);
+export function downloadNutritionWorkbook(allLogs:Record<string,DailyLog>,foods:Food[],recipes:Recipe[],from:string,to:string){
+  const built=buildNutritionWorkbookBytes(allLogs,foods,recipes,from,to);
   const blob=new Blob([built.bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=`nam-nam_${from}_a_${to}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
   return {days:built.days,entries:built.entries};
